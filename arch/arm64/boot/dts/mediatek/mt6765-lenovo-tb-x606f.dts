@@ -710,7 +710,7 @@
 	accelerometer@0 {
 		compatible = "bosch,bma253";
 		reg = <0>;
-		spi-max-frequency = <10000000>;
+		spi-max-frequency = <1000000>;
 		vdd-supply = <&mt6357_vio28_reg>;
 		vddio-supply = <&mt6357_vio18_reg>;
 	};
