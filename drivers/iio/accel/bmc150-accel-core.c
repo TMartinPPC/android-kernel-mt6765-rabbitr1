@@ -238,6 +238,9 @@ static int bmc150_accel_set_mode(struct bmc150_accel_data *data,
 		return ret;
 	}
 
+	/* BMA253/BMC150 datasheet: wait >= 450 us after PMU_LPW write from suspend. */
+	usleep_range(500, 1000);
+
 	return 0;
 }
 
