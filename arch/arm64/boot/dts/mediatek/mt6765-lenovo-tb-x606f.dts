@@ -713,6 +713,9 @@
 		spi-max-frequency = <1000000>;
 		vdd-supply = <&mt6357_vio28_reg>;
 		vddio-supply = <&mt6357_vio18_reg>;
+		mount-matrix = "0", "-1", "0",
+			       "-1", "0", "0",
+			       "0", "0", "-1";
 	};
 };
 
