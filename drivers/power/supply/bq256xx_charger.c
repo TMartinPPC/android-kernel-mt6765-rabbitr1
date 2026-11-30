@@ -1189,9 +1189,15 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 	if (!bq256xx_state_changed(bq, &state))
 		goto irq_out;
 
+	bool newly_online;
+
 	mutex_lock(&bq->lock);
+	newly_online = state.online && (!bq->state.online || state.vbus_stat != bq->state.vbus_stat);
 	bq->state = state;
 	mutex_unlock(&bq->lock);
+
+	if (newly_online && bq->init_data.iindpm)
+		bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
 
 	power_supply_changed(bq->charger);
 
