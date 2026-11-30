@@ -696,6 +696,26 @@
 	};
 };
 
+
+/*
+ * Bosch BMA253 accelerometer on SCP_SPI0 (GPIO13-16), muxed to AP SPI4
+ * (mode 2) so mainline Linux reads it directly without the SCP hub.
+ */
+&spi4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&x606f_spi4_pins>;
+	mediatek,pad-select = <0>;
+	status = "okay";
+
+	accelerometer@0 {
+		compatible = "bosch,bma253";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		vdd-supply = <&mt6357_vio28_reg>;
+		vddio-supply = <&mt6357_vio18_reg>;
+	};
+};
+
 &i2c5 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&x606f_i2c5_pins>;
@@ -865,6 +885,14 @@
 		pins {
 			pinmux = <PINMUX_GPIO95__FUNC_URXD0>,
 				 <PINMUX_GPIO96__FUNC_UTXD0>;
+		};
+	};
+	x606f_spi4_pins: spi4-pins {
+		pins-spi {
+			pinmux = <PINMUX_GPIO13__FUNC_SPI4_MI>,
+				 <PINMUX_GPIO14__FUNC_SPI4_CSB>,
+				 <PINMUX_GPIO15__FUNC_SPI4_MO>,
+				 <PINMUX_GPIO16__FUNC_SPI4_CLK>;
 		};
 	};
 	x606f_i2c0_pins: i2c0-pins {
