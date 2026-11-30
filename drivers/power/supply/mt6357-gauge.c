@@ -120,6 +120,8 @@ struct mt6357_gauge {
 	bool status_seen;
 	bool status_valid;
 	int status;
+	bool ocv_cap_valid;
+	int ocv_cap_x100;
 	struct iio_channel *voltage;
 	struct iio_channel *thermistor;
 	struct iio_channel *reference;
@@ -1179,23 +1181,43 @@ static int mt6357_gauge_read_health(struct mt6357_gauge *gauge,
 static int mt6357_gauge_read_ocv_capacity(struct power_supply *psy,
 					  struct mt6357_gauge *gauge, int *out)
 {
-	int status, voltage, temp = 250, cap, ret;
+	int status, voltage, ocv, current_ua, temp = 250, cap, cap_x100, ret;
+	int r_int_uohm;
 
 	if (!psy->battery_info)
 		return -EINVAL;
 	if (gauge->charger && mt6357_gauge_read_status(gauge, &status) == 0 &&
 	    status == POWER_SUPPLY_STATUS_FULL) {
+		mutex_lock(&gauge->status_lock);
+		gauge->ocv_cap_x100 = 10000;
+		gauge->ocv_cap_valid = true;
+		mutex_unlock(&gauge->status_lock);
 		*out = 100;
 		return 0;
 	}
 	ret = mt6357_gauge_read_voltage(gauge, &voltage);
 	if (ret)
 		return ret;
+	ocv = voltage;
+	r_int_uohm = psy->battery_info->factory_internal_resistance_uohm;
+	if (r_int_uohm > 0 && mt6357_gauge_read_current(gauge, &current_ua) == 0) {
+		s64 ir_uv = div_s64((s64)current_ua * r_int_uohm, 1000000);
+		ocv = voltage - (int)ir_uv;
+	}
 	mt6357_gauge_read_temperature(gauge, &temp);
-	cap = power_supply_batinfo_ocv2cap(psy->battery_info, voltage, temp / 10);
+	cap = power_supply_batinfo_ocv2cap(psy->battery_info, ocv, temp / 10);
 	if (cap < 0)
 		return cap;
-	*out = clamp(cap, 0, 100);
+	cap_x100 = clamp(cap, 0, 100) * 100;
+	mutex_lock(&gauge->status_lock);
+	if (!gauge->ocv_cap_valid) {
+		gauge->ocv_cap_x100 = cap_x100;
+		gauge->ocv_cap_valid = true;
+	} else {
+		gauge->ocv_cap_x100 = (gauge->ocv_cap_x100 * 3 + cap_x100 + 2) / 4;
+	}
+	*out = clamp((gauge->ocv_cap_x100 + 50) / 100, 0, 100);
+	mutex_unlock(&gauge->status_lock);
 	return 0;
 }
 
