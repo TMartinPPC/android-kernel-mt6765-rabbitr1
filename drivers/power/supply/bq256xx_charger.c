@@ -1279,9 +1279,7 @@ static const struct regmap_config bq25600_regmap_config = {
 	.val_bits = 8,
 
 	.max_register = BQ256XX_PART_INFORMATION,
-	.reg_defaults	= bq2560x_reg_defs,
-	.num_reg_defaults = ARRAY_SIZE(bq2560x_reg_defs),
-	.cache_type = REGCACHE_FLAT,
+	.cache_type = REGCACHE_NONE,
 	.volatile_reg = bq256xx_is_volatile_reg,
 };
 
