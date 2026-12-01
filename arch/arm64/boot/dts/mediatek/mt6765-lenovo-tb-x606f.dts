@@ -719,6 +719,20 @@
 	};
 };
 
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&x606f_i2c1_pins>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+	status = "okay";
+
+	/* Lite-On LTR-578 ALS/PS; ALS registers are compatible with LTR-308. */
+	light-sensor@53 {
+		compatible = "liteon,ltr308";
+		reg = <0x53>;
+	};
+};
+
 &i2c5 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&x606f_i2c5_pins>;
@@ -896,6 +910,14 @@
 				 <PINMUX_GPIO14__FUNC_SPI4_CSB>,
 				 <PINMUX_GPIO15__FUNC_SPI4_MO>,
 				 <PINMUX_GPIO16__FUNC_SPI4_CLK>;
+		};
+	};
+	x606f_i2c1_pins: i2c1-pins {
+		pins {
+			pinmux = <PINMUX_GPIO81__FUNC_SDA1>,
+				 <PINMUX_GPIO84__FUNC_SCL1>;
+			input-enable;
+			bias-pull-up;
 		};
 	};
 	x606f_i2c0_pins: i2c0-pins {
