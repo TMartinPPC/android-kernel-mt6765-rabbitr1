@@ -7,6 +7,7 @@
 
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/pm.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/usb/typec.h>
@@ -441,6 +442,33 @@ static void wusb3801_remove(struct i2c_client *client)
 		regulator_disable(wusb3801->vbus_supply);
 }
 
+static int wusb3801_suspend(struct device *dev)
+{
+	struct wusb3801 *wusb3801 = dev_get_drvdata(dev);
+
+	if (wusb3801->has_irq)
+		disable_irq(to_i2c_client(dev)->irq);
+	else
+		cancel_delayed_work_sync(&wusb3801->poll_work);
+
+	return 0;
+}
+
+static int wusb3801_resume(struct device *dev)
+{
+	struct wusb3801 *wusb3801 = dev_get_drvdata(dev);
+
+	if (wusb3801->has_irq)
+		enable_irq(to_i2c_client(dev)->irq);
+	else
+		schedule_delayed_work(&wusb3801->poll_work, 0);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(wusb3801_pm_ops, wusb3801_suspend,
+				wusb3801_resume);
+
 static const struct of_device_id wusb3801_of_match[] = {
 	{ .compatible = "willsemi,wusb3801" },
 	{}
@@ -452,6 +480,7 @@ static struct i2c_driver wusb3801_driver = {
 	.remove		= wusb3801_remove,
 	.driver		= {
 		.name		= "wusb3801",
+		.pm		= pm_sleep_ptr(&wusb3801_pm_ops),
 		.of_match_table	= wusb3801_of_match,
 	},
 };
