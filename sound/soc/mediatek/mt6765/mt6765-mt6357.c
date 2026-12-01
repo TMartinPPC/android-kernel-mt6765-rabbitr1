@@ -57,9 +57,9 @@ static int mt6765_mt6357_spk_event(struct snd_soc_dapm_widget *w,
 			local_irq_save(flags);
 			for (pulse = 0; pulse < 3; pulse++) {
 				gpiod_set_value(priv->spk_en_gpios->desc[i], 0);
-				udelay(1);
+				udelay(2);
 				gpiod_set_value(priv->spk_en_gpios->desc[i], 1);
-				udelay(1);
+				udelay(2);
 			}
 			local_irq_restore(flags);
 		}
@@ -193,6 +193,7 @@ static const struct snd_soc_dapm_route mt6765_mt6357_amp_routes[] = {
 
 static const struct snd_soc_dapm_route mt6765_mt6357_lineout_routes[] = {
 	{"Speaker", NULL, "Line out"},
+	{"Speaker", NULL, "Headphones"},
 };
 
 static int mt6765_mt6357_late_probe(struct snd_soc_card *card)
