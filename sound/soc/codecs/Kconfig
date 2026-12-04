@@ -717,6 +717,14 @@ config SND_SOC_AW88081
 	  digital Smart K audio amplifier. Due to its 9uV noise
 	  floor and ultra-low distortion, clean listening is guaranteed.
 
+config SND_SOC_AW87359
+	tristate "Awinic AW87359 speaker amplifier"
+	depends on I2C
+	help
+	  The Awinic AW87359 is an I2C-controlled class-K speaker
+	  amplifier with an analog input. Its register profiles come
+	  from the vendor's ACF tuning file.
+
 config SND_SOC_AW87390
 	tristate "Soc Audio for awinic aw87390"
 	depends on I2C

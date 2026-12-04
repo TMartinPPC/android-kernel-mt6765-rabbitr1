@@ -191,6 +191,18 @@ static const struct snd_soc_dapm_route mt6765_mt6357_amp_routes[] = {
 	{"Speaker", NULL, "Speaker Amp OUT"},
 };
 
+/* Boards with one amplifier chip per speaker list a second phandle. */
+#define MT6765_MT6357_MAX_AMPS	2
+
+static const char * const mt6765_mt6357_amp_prefix[MT6765_MT6357_MAX_AMPS] = {
+	"Speaker Amp", "Speaker Amp 2",
+};
+
+static const struct snd_soc_dapm_route mt6765_mt6357_amp2_routes[] = {
+	{"Speaker Amp 2 IN", NULL, "Line out"},
+	{"Speaker", NULL, "Speaker Amp 2 OUT"},
+};
+
 static const struct snd_soc_dapm_route mt6765_mt6357_lineout_routes[] = {
 	{"Speaker", NULL, "Line out"},
 	{"Speaker", NULL, "Headphones"},
@@ -200,9 +212,15 @@ static int mt6765_mt6357_late_probe(struct snd_soc_card *card)
 {
 	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(card);
 
-	if (card->num_aux_devs)
-		return snd_soc_dapm_add_routes(dapm, mt6765_mt6357_amp_routes,
-					       ARRAY_SIZE(mt6765_mt6357_amp_routes));
+	if (card->num_aux_devs) {
+		int ret = snd_soc_dapm_add_routes(dapm, mt6765_mt6357_amp_routes,
+						  ARRAY_SIZE(mt6765_mt6357_amp_routes));
+
+		if (!ret && card->num_aux_devs > 1)
+			ret = snd_soc_dapm_add_routes(dapm, mt6765_mt6357_amp2_routes,
+						      ARRAY_SIZE(mt6765_mt6357_amp2_routes));
+		return ret;
+	}
 
 	return snd_soc_dapm_add_routes(dapm, mt6765_mt6357_lineout_routes,
 				       ARRAY_SIZE(mt6765_mt6357_lineout_routes));
@@ -253,10 +271,11 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = &mt6765_mt6357_card;
 	struct device *dev = &pdev->dev;
-	struct device_node *platform_node, *amp_node;
+	struct device_node *platform_node;
+	struct device_node *amp_nodes[MT6765_MT6357_MAX_AMPS] = { };
 	struct snd_soc_dai_link *dai_link;
 	struct mt6765_mt6357_priv *priv;
-	int i, ret;
+	int i, ret, num_amps;
 
 	card->dev = dev;
 
@@ -279,26 +298,32 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
 		dai_link->platforms->of_node = platform_node;
 	}
 
-	amp_node = of_parse_phandle(dev->of_node, "mediatek,speaker-amplifier", 0);
-	if (amp_node) {
+	num_amps = of_count_phandle_with_args(dev->of_node,
+					      "mediatek,speaker-amplifier", NULL);
+	if (num_amps > MT6765_MT6357_MAX_AMPS)
+		num_amps = MT6765_MT6357_MAX_AMPS;
+	if (num_amps > 0) {
 		struct snd_soc_aux_dev *aux;
 		struct snd_soc_codec_conf *conf;
 
-		aux = devm_kzalloc(dev, sizeof(*aux), GFP_KERNEL);
-		conf = devm_kzalloc(dev, sizeof(*conf), GFP_KERNEL);
+		aux = devm_kcalloc(dev, num_amps, sizeof(*aux), GFP_KERNEL);
+		conf = devm_kcalloc(dev, num_amps, sizeof(*conf), GFP_KERNEL);
 		if (!aux || !conf) {
 			ret = -ENOMEM;
 			goto err_put_nodes;
 		}
 
-		aux->dlc.of_node = amp_node;
+		for (i = 0; i < num_amps; i++) {
+			amp_nodes[i] = of_parse_phandle(dev->of_node,
+							"mediatek,speaker-amplifier", i);
+			aux[i].dlc.of_node = amp_nodes[i];
+			conf[i].dlc.of_node = amp_nodes[i];
+			conf[i].name_prefix = mt6765_mt6357_amp_prefix[i];
+		}
 		card->aux_dev = aux;
-		card->num_aux_devs = 1;
-
-		conf->dlc.of_node = amp_node;
-		conf->name_prefix = "Speaker Amp";
+		card->num_aux_devs = num_amps;
 		card->codec_conf = conf;
-		card->num_configs = 1;
+		card->num_configs = num_amps;
 	}
 
 	priv->spk_en_gpios = devm_gpiod_get_array_optional(dev,
@@ -318,7 +343,8 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
 		dev_err_probe(dev, ret, "failed to register card\n");
 
 err_put_nodes:
-	of_node_put(amp_node);
+	for (i = 0; i < MT6765_MT6357_MAX_AMPS; i++)
+		of_node_put(amp_nodes[i]);
 	of_node_put(platform_node);
 	return ret;
 }
