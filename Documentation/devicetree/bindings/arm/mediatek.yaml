@@ -58,6 +58,7 @@ properties:
           - enum:
               - mediatek,mt6765-evb
               - rabbit,r1
+              - samsung,gta7litewifi
           - const: mediatek,mt6765
       - items:
           - enum:
