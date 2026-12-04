@@ -25,9 +25,14 @@ properties:
     description: The MT6765 AFE.
 
   mediatek,speaker-amplifier:
-    $ref: /schemas/types.yaml#/definitions/phandle
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    minItems: 1
+    maxItems: 2
+    items:
+      maxItems: 1
     description:
-      Speaker amplifier component fed from the MT6357 line output.
+      Speaker amplifier components fed from the MT6357 line output. Boards
+      with one amplifier chip per speaker list one phandle for each.
 
   pinctrl-names:
     items:
