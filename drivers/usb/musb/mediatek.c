@@ -706,6 +706,15 @@ static int mtk_musb_probe(struct platform_device *pdev)
 
 	pdata->config = &mtk_musb_hdrc_config;
 	pdata->platform_ops = &mtk_musb_ops;
+	if (of_property_read_bool(np, "mediatek,preserve-session")) {
+		struct musb_platform_ops *ops;
+
+		ops = devm_kmemdup(dev, &mtk_musb_ops, sizeof(*ops), GFP_KERNEL);
+		if (!ops)
+			return -ENOMEM;
+		ops->quirks |= MUSB_PRESERVE_SESSION;
+		pdata->platform_ops = ops;
+	}
 	pdata->mode = usb_get_dr_mode(dev);
 
 	if (IS_ENABLED(CONFIG_USB_MUSB_HOST))
