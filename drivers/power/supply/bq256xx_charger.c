@@ -8,6 +8,7 @@
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/pm.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/types.h>
@@ -246,6 +247,15 @@ struct bq256xx_device {
 	const struct bq256xx_chip_info *chip_info;
 	struct bq256xx_state state;
 	int watchdog_timer;
+
+	/* Software JEITA thermal monitor (reads external battery PSY temp) */
+	struct delayed_work jeita_work;
+	bool jeita_enabled;
+	int jeita_temp_min;
+	int jeita_temp_max;
+	int jeita_base_ichg;
+	int jeita_base_vbatreg;
+	int jeita_zone;
 };
 
 /**
@@ -884,6 +894,8 @@ static void bq256xx_charger_reset(void *data)
 {
 	struct bq256xx_device *bq = data;
 
+	cancel_delayed_work_sync(&bq->jeita_work);
+
 	regmap_update_bits(bq->regmap, BQ256XX_PART_INFORMATION,
 					BQ256XX_REG_RST, BQ256XX_REG_RST);
 
@@ -1174,6 +1186,134 @@ static bool bq256xx_state_changed(struct bq256xx_device *bq,
 	mutex_unlock(&bq->lock);
 
 	return memcmp(&old_state, new_state, sizeof(struct bq256xx_state)) != 0;
+}
+
+enum bq256xx_jeita_zone {
+	BQ256XX_JEITA_UNKNOWN = 0,
+	BQ256XX_JEITA_COLD,
+	BQ256XX_JEITA_COOL,
+	BQ256XX_JEITA_NORMAL,
+	BQ256XX_JEITA_WARM,
+	BQ256XX_JEITA_HOT,
+};
+
+#define BQ256XX_JEITA_POLL_MS		30000
+#define BQ256XX_JEITA_COOL_DECIC	150	/* 15.0 C */
+#define BQ256XX_JEITA_WARM_DECIC	450	/* 45.0 C */
+#define BQ256XX_JEITA_HYST_DECIC	10	/* 1.0 C */
+#define BQ256XX_JEITA_WARM_VBAT_UV	4200000
+
+static int bq256xx_find_battery_temp(struct power_supply *psy, void *data)
+{
+	union power_supply_propval val;
+
+	if (!psy || psy->desc->type != POWER_SUPPLY_TYPE_BATTERY)
+		return 0;
+
+	if (power_supply_get_property(psy, POWER_SUPPLY_PROP_TEMP, &val) == 0) {
+		*(int *)data = val.intval;
+		return 1;
+	}
+	return 0;
+}
+
+static enum bq256xx_jeita_zone bq256xx_jeita_classify(struct bq256xx_device *bq,
+						      int temp_decic)
+{
+	int tmin = bq->jeita_temp_min * 10;
+	int tmax = bq->jeita_temp_max * 10;
+	int tcool = BQ256XX_JEITA_COOL_DECIC;
+	int twarm = BQ256XX_JEITA_WARM_DECIC;
+
+	/* Apply 1 C hysteresis when recovering from an outer zone */
+	if (bq->jeita_zone == BQ256XX_JEITA_COLD && temp_decic < tmin + BQ256XX_JEITA_HYST_DECIC)
+		return BQ256XX_JEITA_COLD;
+	if (bq->jeita_zone == BQ256XX_JEITA_HOT && temp_decic > tmax - BQ256XX_JEITA_HYST_DECIC)
+		return BQ256XX_JEITA_HOT;
+	if (bq->jeita_zone == BQ256XX_JEITA_COOL && temp_decic >= tmin &&
+	    temp_decic < tcool + BQ256XX_JEITA_HYST_DECIC)
+		return BQ256XX_JEITA_COOL;
+	if (bq->jeita_zone == BQ256XX_JEITA_WARM && temp_decic <= tmax &&
+	    temp_decic > twarm - BQ256XX_JEITA_HYST_DECIC)
+		return BQ256XX_JEITA_WARM;
+
+	if (temp_decic < tmin)
+		return BQ256XX_JEITA_COLD;
+	if (temp_decic >= tmax)
+		return BQ256XX_JEITA_HOT;
+	if (temp_decic < tcool)
+		return BQ256XX_JEITA_COOL;
+	if (temp_decic >= twarm)
+		return BQ256XX_JEITA_WARM;
+	return BQ256XX_JEITA_NORMAL;
+}
+
+static void bq256xx_jeita_work(struct work_struct *work)
+{
+	struct bq256xx_device *bq = container_of(work, struct bq256xx_device,
+						 jeita_work.work);
+	int temp_decic = 0;
+	enum bq256xx_jeita_zone zone;
+	int target_ichg, target_vbatreg;
+	enum power_supply_charge_type target_type;
+
+	if (!bq->jeita_enabled)
+		return;
+
+	if (!power_supply_for_each_psy(&temp_decic, bq256xx_find_battery_temp))
+		goto reschedule;
+
+	mutex_lock(&bq->lock);
+	zone = bq256xx_jeita_classify(bq, temp_decic);
+	if (zone != bq->jeita_zone) {
+		switch (zone) {
+		case BQ256XX_JEITA_COLD:
+		case BQ256XX_JEITA_HOT:
+			target_type = POWER_SUPPLY_CHARGE_TYPE_NONE;
+			target_ichg = bq->jeita_base_ichg / 2;
+			target_vbatreg = min(bq->jeita_base_vbatreg,
+					     BQ256XX_JEITA_WARM_VBAT_UV);
+			dev_warn(bq->dev, "JEITA %s (%d.%d C): suspending charging\n",
+				 zone == BQ256XX_JEITA_COLD ? "COLD" : "HOT",
+				 temp_decic / 10, abs(temp_decic % 10));
+			break;
+		case BQ256XX_JEITA_WARM:
+			target_type = POWER_SUPPLY_CHARGE_TYPE_FAST;
+			target_ichg = bq->jeita_base_ichg / 2;
+			target_vbatreg = min(bq->jeita_base_vbatreg,
+					     BQ256XX_JEITA_WARM_VBAT_UV);
+			dev_info(bq->dev, "JEITA WARM (%d.%d C): limiting to %d uA / %d uV\n",
+				 temp_decic / 10, abs(temp_decic % 10),
+				 target_ichg, target_vbatreg);
+			break;
+		case BQ256XX_JEITA_COOL:
+			target_type = POWER_SUPPLY_CHARGE_TYPE_FAST;
+			target_ichg = bq->jeita_base_ichg / 2;
+			target_vbatreg = bq->jeita_base_vbatreg;
+			dev_info(bq->dev, "JEITA COOL (%d.%d C): limiting to %d uA\n",
+				 temp_decic / 10, abs(temp_decic % 10), target_ichg);
+			break;
+		default:
+			target_type = POWER_SUPPLY_CHARGE_TYPE_FAST;
+			target_ichg = bq->jeita_base_ichg;
+			target_vbatreg = bq->jeita_base_vbatreg;
+			if (bq->jeita_zone != BQ256XX_JEITA_UNKNOWN)
+				dev_info(bq->dev, "JEITA NORMAL (%d.%d C): restoring %d uA / %d uV\n",
+					 temp_decic / 10, abs(temp_decic % 10),
+					 target_ichg, target_vbatreg);
+			break;
+		}
+
+		bq->chip_info->bq256xx_set_ichg(bq, target_ichg);
+		bq->chip_info->bq256xx_set_vbatreg(bq, target_vbatreg);
+		bq256xx_set_charge_type(bq, target_type);
+		bq->jeita_zone = zone;
+		power_supply_changed(bq->charger);
+	}
+	mutex_unlock(&bq->lock);
+
+reschedule:
+	schedule_delayed_work(&bq->jeita_work, msecs_to_jiffies(BQ256XX_JEITA_POLL_MS));
 }
 
 static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
@@ -1649,6 +1789,17 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
 			return ret;
 	}
 
+	bq->jeita_base_ichg = ichg;
+	bq->jeita_base_vbatreg = vbatreg;
+	if (bat_info->temp_alert_min != INT_MIN &&
+	    bat_info->temp_alert_max != INT_MAX &&
+	    bat_info->temp_alert_min < bat_info->temp_alert_max) {
+		bq->jeita_temp_min = bat_info->temp_alert_min;
+		bq->jeita_temp_max = bat_info->temp_alert_max;
+		bq->jeita_enabled = true;
+		bq->jeita_zone = BQ256XX_JEITA_UNKNOWN;
+	}
+
 	power_supply_put_battery_info(bq->charger, bat_info);
 
 	return 0;
@@ -1726,6 +1877,7 @@ static int bq256xx_probe(struct i2c_client *client)
 	}
 
 	INIT_WORK(&bq->usb_work, bq256xx_usb_work);
+	INIT_DELAYED_WORK(&bq->jeita_work, bq256xx_jeita_work);
 	bq->usb_nb.notifier_call = bq256xx_usb_notifier;
 
 	/* OTG reporting */
@@ -1765,8 +1917,31 @@ static int bq256xx_probe(struct i2c_client *client)
 		return ret;
 	}
 
+	if (bq->jeita_enabled)
+		schedule_delayed_work(&bq->jeita_work, msecs_to_jiffies(2000));
+
 	return ret;
 }
+
+static int bq256xx_suspend(struct device *dev)
+{
+	struct bq256xx_device *bq = dev_get_drvdata(dev);
+
+	cancel_delayed_work_sync(&bq->jeita_work);
+	return 0;
+}
+
+static int bq256xx_resume(struct device *dev)
+{
+	struct bq256xx_device *bq = dev_get_drvdata(dev);
+
+	if (bq->jeita_enabled)
+		schedule_delayed_work(&bq->jeita_work, msecs_to_jiffies(1000));
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(bq256xx_pm_ops, bq256xx_suspend,
+				bq256xx_resume);
 
 static const struct i2c_device_id bq256xx_i2c_ids[] = {
 	{ .name = "bq25600", .driver_data = (kernel_ulong_t)&bq256xx_chip_info_tbl[BQ25600] },
@@ -1807,6 +1982,7 @@ MODULE_DEVICE_TABLE(acpi, bq256xx_acpi_match);
 static struct i2c_driver bq256xx_driver = {
 	.driver = {
 		.name = "bq256xx-charger",
+		.pm = pm_sleep_ptr(&bq256xx_pm_ops),
 		.of_match_table = bq256xx_of_match,
 		.acpi_match_table = bq256xx_acpi_match,
 	},
