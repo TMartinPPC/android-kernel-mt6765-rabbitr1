@@ -127,6 +127,7 @@ struct mt6370_priv {
 	bool pwr_rdy;
 	bool ichg_workaround;
 	bool charge_control;
+	bool standalone;
 	unsigned int ichg_min;
 	unsigned int ichg_request;
 	bool ichg_valid;
@@ -678,6 +679,19 @@ static void mt6370_chg_bc12_work_func(struct work_struct *work)
 	default:
 		priv->psy_usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 		break;
+	}
+
+	/* Input limit follows the detected port; MIVR still backs off weak sources. */
+	if (priv->standalone) {
+		switch (priv->psy_usb_type) {
+		case POWER_SUPPLY_USB_TYPE_DCP:
+		case POWER_SUPPLY_USB_TYPE_CDP:
+			mt6370_chg_field_set(priv, F_IAICR, 1500000);
+			break;
+		default:
+			mt6370_chg_field_set(priv, F_IAICR, 500000);
+			break;
+		}
 	}
 
 bc12_work_func_out:
@@ -1293,10 +1307,17 @@ static int mt6370_chg_init_setting(struct mt6370_priv *priv)
 	int ret;
 
 	if (priv->charge_control) {
-		/* Policy must explicitly enable charging after validating its inputs. */
-		ret = mt6370_chg_set_behaviour(priv, POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE);
-		if (ret)
-			return ret;
+		/*
+		 * Policy must explicitly enable charging after validating its
+		 * inputs. A standalone board has no policy: it starts enabled
+		 * below, once its charge current is validated.
+		 */
+		if (!priv->standalone) {
+			ret = mt6370_chg_set_behaviour(priv,
+						       POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE);
+			if (ret)
+				return ret;
+		}
 		ret = mt6370_chg_field_get(priv, F_FORCE_SLEEP, &asleep);
 		if (ret)
 			return ret;
@@ -1313,8 +1334,12 @@ static int mt6370_chg_init_setting(struct mt6370_priv *priv)
 		return ret;
 	}
 
-	/* Establish the minimum input budget before releasing the ILIM pin. */
-	ret = mt6370_chg_field_set(priv, F_IAICR, 100000);
+	/*
+	 * Establish the minimum input budget before releasing the ILIM pin. A
+	 * standalone board takes 500 mA (USB 2.0 configured) until BC1.2 says
+	 * more; 100 mA would never charge it.
+	 */
+	ret = mt6370_chg_field_set(priv, F_IAICR, priv->standalone ? 500000 : 100000);
 	if (ret)
 		return dev_err_probe(priv->dev, ret, "Failed to set initial input current\n");
 
@@ -1340,6 +1365,13 @@ static int mt6370_chg_init_setting(struct mt6370_priv *priv)
 	if (ret) {
 		dev_err(priv->dev, "Failed to set ICHG to 900mA");
 		return ret;
+	}
+
+	/* Needs the validated ICHG above; a failure only leaves charging off. */
+	if (priv->charge_control && priv->standalone) {
+		ret = mt6370_chg_set_behaviour(priv, POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO);
+		if (ret)
+			dev_warn(priv->dev, "Failed to enable charging: %d\n", ret);
 	}
 
 	return 0;
@@ -1557,6 +1589,8 @@ static int mt6370_chg_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	priv->dev = &pdev->dev;
+	priv->standalone = device_property_read_bool(dev, "richtek,standalone-charging") &&
+			   !device_property_read_bool(dev, "richtek,managed-charging");
 
 	priv->regmap = dev_get_regmap(pdev->dev.parent, NULL);
 	if (!priv->regmap)

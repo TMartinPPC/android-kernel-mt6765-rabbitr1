@@ -83,6 +83,16 @@ properties:
       renewal within ten seconds. Expiry isolates input and inhibits charging.
       This software lease does not protect against a stalled kernel or I2C bus.
 
+  richtek,standalone-charging:
+    type: boolean
+    description: |
+      The board has no charging policy. Start with charging enabled and a
+      500 mA input limit, and let the BC1.2 result set the input limit
+      afterwards: 1.5 A for a dedicated or charging downstream port, 500 mA
+      otherwise. Without this property, charging stays inhibited and the
+      input at 100 mA until an external policy raises them. Not valid
+      together with richtek,managed-charging.
+
   usb-otg-vbus-regulator:
     type: object
     description: OTG boost regulator.
@@ -98,6 +108,11 @@ required:
   - interrupts
   - interrupt-names
   - io-channels
+
+dependentSchemas:
+  richtek,standalone-charging:
+    properties:
+      richtek,managed-charging: false
 
 additionalProperties: false
 
