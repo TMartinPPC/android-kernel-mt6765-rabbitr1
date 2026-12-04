@@ -44,7 +44,7 @@
 			stride = <3200>;
 			format = "a8r8g8b8";
 			/* off until the address passed by the bootloader (atag,videolfb-*) is confirmed */
-		status = "disabled";
+			status = "disabled";
 		};
 	};
 
@@ -833,7 +833,6 @@
 		avdd-supply = <&reg_lcd_avdd>;
 		avee-supply = <&reg_lcd_avee>;
 		backlight = <&gta7_backlight>;
-		status = "disabled";
 
 		port {
 			panel_in: endpoint {
@@ -1162,7 +1161,6 @@
 		firmware-name = "Himax_mdt_firmware.bin";
 		touchscreen-size-x = <800>;
 		touchscreen-size-y = <1340>;
-		status = "disabled";
 	};
 };
 
@@ -1179,7 +1177,6 @@
 		awinic,dev-index = <0>;
 		firmware-name = "aw87390_acf.bin";
 		#sound-dai-cells = <0>;
-		status = "disabled";
 	};
 
 	gta7_amp1: amplifier@59 {
@@ -1188,7 +1185,6 @@
 		awinic,dev-index = <1>;
 		firmware-name = "aw87390_acf.bin";
 		#sound-dai-cells = <0>;
-		status = "disabled";
 	};
 };
 
@@ -1213,7 +1209,6 @@
 		mount-matrix = "1", "0", "0",
 			       "0", "1", "0",
 			       "0", "0", "1";
-		status = "disabled";
 	};
 };
 
@@ -1228,7 +1223,6 @@
 	light-sensor@39 {
 		compatible = "ams,tsl2540";
 		reg = <0x39>;
-		status = "disabled";
 	};
 	/* 0x0c also answers (reg 0 = 0x68: Voltafield AF6133E compass, per the SCP firmware's driver list); no driver, unused */
 };
