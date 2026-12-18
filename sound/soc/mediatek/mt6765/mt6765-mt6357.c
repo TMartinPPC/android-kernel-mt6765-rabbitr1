@@ -9,12 +9,15 @@
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 
+#include <sound/jack.h>
 #include <sound/soc.h>
 
 #include "mt6765-afe-common.h"
+#include "../../codecs/mt6357-accdet.h"
 
 enum {
 	PIN_STATE_MOSI_OFF,
@@ -35,6 +38,14 @@ struct mt6765_mt6357_priv {
 	struct pinctrl *pinctrl;
 	struct pinctrl_state *pin_states[PIN_STATE_MAX];
 	struct gpio_descs *spk_en_gpios;
+	struct snd_soc_component *accdet;
+	struct snd_soc_jack jack;
+};
+
+/* Plugging in headphones mutes the speaker. */
+static struct snd_soc_jack_pin mt6765_mt6357_jack_pins[] = {
+	{ .pin = "Headphone", .mask = SND_JACK_HEADPHONE },
+	{ .pin = "Speaker", .mask = SND_JACK_HEADPHONE, .invert = 1 },
 };
 
 static int mt6765_mt6357_spk_event(struct snd_soc_dapm_widget *w,
@@ -211,6 +222,20 @@ static const struct snd_soc_dapm_route mt6765_mt6357_lineout_routes[] = {
 static int mt6765_mt6357_late_probe(struct snd_soc_card *card)
 {
 	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(card);
+	struct mt6765_mt6357_priv *priv = snd_soc_card_get_drvdata(card);
+
+	if (priv->accdet) {
+		int err = snd_soc_card_jack_new_pins(card, "Headset Jack",
+						     SND_JACK_HEADSET | SND_JACK_BTN_0 |
+						     SND_JACK_BTN_1 | SND_JACK_BTN_2 |
+						     SND_JACK_BTN_3, &priv->jack,
+						     mt6765_mt6357_jack_pins,
+						     ARRAY_SIZE(mt6765_mt6357_jack_pins));
+		if (!err)
+			err = mt6357_accdet_enable_jack_detect(priv->accdet, &priv->jack);
+		if (err)
+			dev_warn(card->dev, "headset jack not enabled: %d\n", err);
+	}
 
 	if (card->num_aux_devs) {
 		int ret = snd_soc_dapm_add_routes(dapm, mt6765_mt6357_amp_routes,
@@ -271,7 +296,7 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = &mt6765_mt6357_card;
 	struct device *dev = &pdev->dev;
-	struct device_node *platform_node;
+	struct device_node *platform_node, *accdet_node;
 	struct device_node *amp_nodes[MT6765_MT6357_MAX_AMPS] = { };
 	struct snd_soc_dai_link *dai_link;
 	struct mt6765_mt6357_priv *priv;
@@ -333,6 +358,21 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
 		ret = dev_err_probe(dev, PTR_ERR(priv->spk_en_gpios),
 				    "failed to get speaker enable gpios\n");
 		goto err_put_nodes;
+	}
+
+	accdet_node = of_parse_phandle(dev->of_node, "mediatek,accdet", 0);
+	if (accdet_node) {
+		struct platform_device *accdet_pdev = of_find_device_by_node(accdet_node);
+
+		of_node_put(accdet_node);
+		if (accdet_pdev) {
+			priv->accdet = snd_soc_lookup_component(&accdet_pdev->dev, NULL);
+			put_device(&accdet_pdev->dev);
+		}
+		if (!priv->accdet) {
+			ret = -EPROBE_DEFER;
+			goto err_put_nodes;
+		}
 	}
 
 	mt6765_mt6357_get_pins(dev, priv);

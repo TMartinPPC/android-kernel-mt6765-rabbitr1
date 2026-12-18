@@ -84,6 +84,7 @@
 		compatible = "mediatek,mt6765-mt6357-sound";
 		model = "samsung-gta7litewifi";
 		mediatek,speaker-amplifier = <&gta7_amp0>, <&gta7_amp1>;
+		mediatek,accdet = <&mt6357_accdet>;
 		mediatek,platform = <&afe>;
 		pinctrl-names = "default", "aud_mosi_off", "aud_mosi_on",
 				"aud_miso_off", "aud_miso_on";
@@ -874,6 +875,29 @@
 	status = "okay";
 };
 
+/*
+ * Headset jack (MT6357 ACCDET).  Values from the stock pmic_accdet node.
+ * Stock uses the PMIC-internal EINT0 (headset-use-ap-eint = 0), so GPIO 9
+ * (the accdet pinmux entry in ot8.dts) is not used here: stock gives GPIO 9
+ * to the Semtech sx932x grip sensor IRQ.
+ */
+&mt6357_pmic {
+	mt6357_accdet: accdet {
+		compatible = "mediatek,mt6357-accdet";
+		accdet-mic-vol = <6>;
+		accdet-mic-mode = <1>;
+		accdet-plugout-debounce = <1>;
+		/* pwm_width pwm_thresh fall_delay rise_delay deb0 deb1 deb3 deb4 */
+		headset-mode-setting = <0x500 0x500 0x1 0x1f0 0x800 0x800 0x20 0x44>;
+		/* <unused mid up down> in mV */
+		headset-three-key-threshold = <0 0x50 0xdc 0x190>;
+		/* <min_3pole max_3pole min_4pole max_4pole bias> in mV */
+		headset-vol-threshold = <0 0x24e 0x24f 0x690 0xa28>;
+		io-channels = <&pmic_adc MT6357_AUXADC_ACCDET>;
+		io-channel-names = "pmic_accdet";
+	};
+};
+
 &mmc1 {
 	pinctrl-names = "default", "state_uhs";
 	pinctrl-0 = <&x606f_mmc1_pins>;
@@ -1225,4 +1249,5 @@
 		reg = <0x39>;
 	};
 	/* 0x0c also answers (reg 0 = 0x68: Voltafield AF6133E compass, per the SCP firmware's driver list); no driver, unused */
+};
 };

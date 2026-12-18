@@ -2861,6 +2861,14 @@ config SND_SOC_MT6359
 	  Enable support for the platform which uses MT6359 as
 	  external codec device.
 
+config SND_SOC_MT6357_ACCDET
+	tristate "MediaTek MT6357 ACCDET driver"
+	depends on MTK_PMIC_WRAP && IIO
+	help
+	  Headset jack detection (3/4-pole, three buttons) for the MT6357
+	  PMIC, reported through an ASoC jack.
+	  Select N if you don't have a headphone jack on board.
+
 config SND_SOC_MT6359_ACCDET
 	tristate "MediaTek MT6359 ACCDET driver"
 	depends on MTK_PMIC_WRAP
