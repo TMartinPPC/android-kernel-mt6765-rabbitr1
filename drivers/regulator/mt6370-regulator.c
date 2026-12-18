@@ -3,6 +3,7 @@
 #include <linux/bits.h>
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -10,6 +11,7 @@
 #include <linux/regmap.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
+#include <linux/workqueue.h>
 
 enum {
 	MT6370_IDX_DSVBOOST = 0,
@@ -64,6 +66,35 @@ struct mt6370_priv {
 	struct regulator_dev *rdev[MT6370_MAX_IDX];
 	bool use_external_ctrl;
 };
+
+/*
+ * On some boards an over-current status flag toggles while the converter
+ * runs normally, and its level interrupt then fires hundreds of times a
+ * second. A regulator whose node has "richtek,ocp-irq-backoff-ms" reports
+ * the event at most once per period and keeps that one interrupt masked
+ * until the period is over. The converter's own current limit is in
+ * hardware and is not affected, and the live state stays readable through
+ * the over-current error flag.
+ */
+struct mt6370_ocp_ctx {
+	struct regulator_dev *rdev;
+	struct delayed_work reenable;
+	unsigned int backoff_ms;
+	int irq;
+};
+
+static void mt6370_ocp_reenable(struct work_struct *work)
+{
+	struct mt6370_ocp_ctx *ctx =
+		container_of(work, struct mt6370_ocp_ctx, reenable.work);
+
+	enable_irq(ctx->irq);
+}
+
+static void mt6370_ocp_cancel(void *data)
+{
+	cancel_delayed_work_sync(&((struct mt6370_ocp_ctx *)data)->reenable);
+}
 
 static const unsigned int mt6370_vpos_ramp_tbl[] = { 8540, 5840, 4830, 3000 };
 static const unsigned int mt6370_vneg_ramp_tbl[] = { 10090, 6310, 5050, 3150 };
@@ -283,6 +314,19 @@ static irqreturn_t mt6370_ocp_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static irqreturn_t mt6370_ocp_backoff_handler(int irq, void *data)
+{
+	struct mt6370_ocp_ctx *ctx = data;
+
+	regulator_notifier_call_chain(ctx->rdev, REGULATOR_EVENT_OVER_CURRENT,
+				      NULL);
+
+	/* IRQ_DISABLE_UNLAZY, set at request time, masks the line at once */
+	disable_irq_nosync(irq);
+	schedule_delayed_work(&ctx->reenable, msecs_to_jiffies(ctx->backoff_ms));
+	return IRQ_HANDLED;
+}
+
 static int mt6370_regulator_irq_register(struct mt6370_priv *priv)
 {
 	struct platform_device *pdev = to_platform_device(priv->dev);
@@ -299,20 +343,50 @@ static int mt6370_regulator_irq_register(struct mt6370_priv *priv)
 		{ "ldo_oc", MT6370_IDX_VIBLDO, mt6370_ocp_handler }
 	};
 	struct regulator_dev *rdev;
+	irq_handler_t handler;
+	void *cookie;
 	int i, irq, ret;
 
 	for (i = 0; i < ARRAY_SIZE(mt6370_irqs); i++) {
+		struct mt6370_ocp_ctx *ctx = NULL;
+		u32 backoff_ms;
+
 		irq = platform_get_irq_byname(pdev, mt6370_irqs[i].name);
 
 		rdev = priv->rdev[mt6370_irqs[i].rid];
+		handler = mt6370_irqs[i].handler;
+		cookie = rdev;
 
-		ret = devm_request_threaded_irq(priv->dev, irq, NULL,
-						mt6370_irqs[i].handler, 0,
-						mt6370_irqs[i].name, rdev);
+		if (handler == mt6370_ocp_handler &&
+		    !of_property_read_u32(rdev->dev.of_node,
+					  "richtek,ocp-irq-backoff-ms",
+					  &backoff_ms) && backoff_ms) {
+			ctx = devm_kzalloc(priv->dev, sizeof(*ctx), GFP_KERNEL);
+			if (!ctx)
+				return -ENOMEM;
+			ctx->rdev = rdev;
+			ctx->irq = irq;
+			ctx->backoff_ms = backoff_ms;
+			INIT_DELAYED_WORK(&ctx->reenable, mt6370_ocp_reenable);
+			irq_set_status_flags(irq, IRQ_DISABLE_UNLAZY);
+			handler = mt6370_ocp_backoff_handler;
+			cookie = ctx;
+		}
+
+		ret = devm_request_threaded_irq(priv->dev, irq, NULL, handler, 0,
+						mt6370_irqs[i].name, cookie);
 		if (ret) {
 			dev_err(priv->dev,
 				"Failed to register (%d) interrupt\n", i);
 			return ret;
+		}
+
+		/* runs before the interrupt is freed */
+		if (ctx) {
+			ret = devm_add_action_or_reset(priv->dev,
+						       mt6370_ocp_cancel, ctx);
+			if (ret)
+				return ret;
 		}
 	}
 

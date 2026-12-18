@@ -457,6 +457,23 @@ static int btmtk_wmt_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
 	return 0;
 }
 
+static bool btmtk_wmt_registered;
+
+static void btmtk_wmt_register(void)
+{
+	struct btmtk_wmt *bdev = READ_ONCE(btmtk_wmt_dev);
+	int err;
+
+	if (!bdev)
+		return;
+	err = hci_register_dev(bdev->hdev);
+	if (err < 0) {
+		pr_err("btmtk_wmt: can't register HCI device (%d)\n", err);
+		return;
+	}
+	btmtk_wmt_registered = true;
+}
+
 static int __init btmtk_wmt_init(void)
 {
 	struct btmtk_wmt *bdev;
@@ -513,17 +530,16 @@ static int __init btmtk_wmt_init(void)
 
 	WRITE_ONCE(btmtk_wmt_dev, bdev);
 
-	err = hci_register_dev(hdev);
-	if (err < 0) {
-		pr_err("btmtk_wmt: can't register HCI device (%d)\n", err);
-		goto err_hdev;
-	}
+	/*
+	 * hci_register_dev() powers the controller on at once. With the
+	 * drivers built in, WMT has no firmware yet at that point (it sits
+	 * on the root filesystem), the open fails and hci0 never reaches
+	 * the management interface. Register when WMT is ready instead.
+	 */
+	wmt_klaunch_on_ready(btmtk_wmt_register);
 
 	return 0;
 
-err_hdev:
-	WRITE_ONCE(btmtk_wmt_dev, NULL);
-	hci_free_dev(hdev);
 err_ws:
 	wakeup_source_unregister(bdev->ws);
 err_wq:
@@ -538,7 +554,8 @@ static void __exit btmtk_wmt_exit(void)
 	struct btmtk_wmt *bdev = btmtk_wmt_dev;
 
 	/* closes the device, which unregisters the STP callbacks */
-	hci_unregister_dev(bdev->hdev);
+	if (btmtk_wmt_registered)
+		hci_unregister_dev(bdev->hdev);
 	WRITE_ONCE(btmtk_wmt_dev, NULL);
 	hci_free_dev(bdev->hdev);
 

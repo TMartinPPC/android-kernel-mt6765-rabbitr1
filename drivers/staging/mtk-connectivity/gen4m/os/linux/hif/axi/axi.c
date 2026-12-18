@@ -1164,7 +1164,7 @@ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie)
 #ifdef CONFIG_OF
 	struct device_node *node = NULL;
 #endif
-	int ret = 0, en_wake_ret = 0;
+	int ret = 0;
 
 	ASSERT(pvData);
 	if (!pvData)
@@ -1206,10 +1206,12 @@ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie)
 				prHifInfo->u4IrqId, ret);
 		goto exit;
 	}
-	en_wake_ret = enable_irq_wake(prHifInfo->u4IrqId);
-	if (en_wake_ret)
-		DBGLOG(INIT, INFO, "enable_irq_wake(%u) ERROR(%d)\n",
-				prHifInfo->u4IrqId, en_wake_ret);
+	/*
+	 * The IRQ is deliberately NOT armed as a system wake source here: with
+	 * no WoWLAN configured, any Wi-Fi traffic would abort or cut short
+	 * s2idle. glBusIrqWake() arms it from cfg80211 suspend when a WoWLAN
+	 * configuration is present.
+	 */
 #if (CFG_SUPPORT_CONNINFRA == 1)
 	ret = request_threaded_irq(prHifInfo->u4IrqId_1,
 		mtk_sw_int_top_handler,
@@ -1222,15 +1224,27 @@ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie)
 				prHifInfo->u4IrqId_1, ret);
 		goto exit;
 	}
-
-	en_wake_ret = enable_irq_wake(prHifInfo->u4IrqId_1);
-	if (en_wake_ret)
-		DBGLOG(INIT, INFO, "enable_irq_wake(%u) ERROR(%d)\n",
-				prHifInfo->u4IrqId_1, en_wake_ret);
 #endif
 
 exit:
 	return ret;
+}
+
+/* Arm/disarm the Wi-Fi IRQ as a system wake source (WoWLAN only). */
+void glBusIrqWake(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable)
+{
+	struct GL_HIF_INFO *prHifInfo;
+
+	if (!prGlueInfo)
+		return;
+	prHifInfo = &prGlueInfo->rHifInfo;
+	if (fgEnable == prHifInfo->fgIrqWakeArmed)
+		return;
+	if (fgEnable)
+		enable_irq_wake(prHifInfo->u4IrqId);
+	else
+		disable_irq_wake(prHifInfo->u4IrqId);
+	prHifInfo->fgIrqWakeArmed = fgEnable;
 }
 
 /*----------------------------------------------------------------------------*/

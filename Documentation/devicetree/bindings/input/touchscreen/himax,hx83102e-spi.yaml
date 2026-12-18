@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/touchscreen/himax,hx83102e-spi.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Himax HX83102E SPI touchscreen controller
+
+maintainers:
+  - rlf3iii <249347361+rlf3iii@users.noreply.github.com>
+
+description:
+  The Himax HX83102E is an in-cell touch and display driver (TDDI) with a
+  touch controller on SPI. It has no flash of its own, so the driver downloads
+  the touch firmware into the controller every time the panel is switched on.
+
+allOf:
+  - $ref: touchscreen.yaml#
+  - $ref: /schemas/spi/spi-peripheral-props.yaml#
+
+properties:
+  compatible:
+    const: himax,hx83102e-spi
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+
+  vdd-supply:
+    description: Supply for the controller.
+
+  panel: true
+
+  firmware-name:
+    maxItems: 1
+    description:
+      Name of the touch firmware file to download, looked up in the firmware
+      search path. Defaults to Himax_mdt_firmware.bin.
+
+  spi-cpha: true
+  spi-cpol: true
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - reset-gpios
+  - vdd-supply
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    spi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@0 {
+            compatible = "himax,hx83102e-spi";
+            reg = <0>;
+            spi-max-frequency = <10000000>;
+            spi-cpha;
+            spi-cpol;
+            interrupt-parent = <&pio>;
+            interrupts = <10 IRQ_TYPE_EDGE_FALLING>;
+            reset-gpios = <&pio 172 GPIO_ACTIVE_LOW>;
+            vdd-supply = <&vdd_touch>;
+            panel = <&panel>;
+            firmware-name = "Himax_mdt_firmware.bin";
+            touchscreen-size-x = <800>;
+            touchscreen-size-y = <1340>;
+        };
+    };
+...

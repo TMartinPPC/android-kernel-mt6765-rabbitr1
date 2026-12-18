@@ -26,6 +26,8 @@ properties:
           - ivo,t109nw41
           # KINGDISPLAY KD110N11-51IE 10.95" WUXGA TFT LCD panel
           - kingdisplay,kd110n11-51ie
+          # Samsung Galaxy Tab A7 Lite 8.7" 800x1340 TFT LCD panel (Liansi, HX83102E)
+          - samsung,gta7lite-hx83102e-liansi
           # STARRY 2082109QFH040022-50E 10.95" WUXGA TFT LCD panel
           - starry,2082109qfh040022-50e
           # STARRY himax83102-j02 10.51" WUXGA TFT LCD panel

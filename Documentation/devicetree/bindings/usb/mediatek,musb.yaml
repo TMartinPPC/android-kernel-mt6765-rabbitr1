@@ -19,6 +19,7 @@ properties:
       - enum:
           - mediatek,mt8516-musb
           - mediatek,mt2701-musb
+          - mediatek,mt6765-musb
           - mediatek,mt7623-musb
       - const: mediatek,mtk-musb
 
@@ -66,6 +67,13 @@ properties:
     $ref: /schemas/connector/usb-connector.yaml#
     description: Connector for dual role switch
     type: object
+
+  mediatek,preserve-session:
+    type: boolean
+    description:
+      Do not clear the controller's session bit (DEVCTL) on system suspend.
+      For boards on which clearing it makes the USB gadget link drop in
+      suspend and not return after resume.
 
 dependencies:
   usb-role-switch: [ connector ]

@@ -531,6 +531,12 @@ config KXCJK1013
 	  To compile this driver as a module, choose M here: the module will
 	  be called kxcjk-1013.
 
+config MC34X9
+	tristate "mCube MC34X9 (MC3419) accelerometer, SPI"
+	depends on SPI
+	help
+	  Polled driver for the mCube MC3419 on SPI (Samsung Galaxy Tab A7 Lite).
+
 config MC3230
 	tristate "mCube MC3230 Digital Accelerometer Driver"
 	depends on I2C

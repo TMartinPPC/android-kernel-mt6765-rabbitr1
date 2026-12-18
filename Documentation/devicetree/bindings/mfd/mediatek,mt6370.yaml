@@ -80,12 +80,30 @@ properties:
       voltages and one general purpose LDO which commonly used to drive the
       vibrator.
 
-    patternProperties:
-      "^(dsvbst|vibldo)$":
+    properties:
+      vibldo:
         $ref: /schemas/regulator/regulator.yaml#
         type: object
         unevaluatedProperties: false
 
+      dsvbst:
+        $ref: /schemas/regulator/regulator.yaml#
+        type: object
+        unevaluatedProperties: false
+
+        properties:
+          richtek,ocp-irq-backoff-ms:
+            description:
+              Report an over-current event at most once per this many
+              milliseconds and mask its interrupt in between. For boards on
+              which the over-current status flag toggles during normal
+              switching and its level interrupt would otherwise fire
+              hundreds of times a second. When absent, every event is
+              reported as it comes.
+            minimum: 1
+            maximum: 60000
+
+    patternProperties:
       "^(dsvpos|dsvneg)$":
         $ref: /schemas/regulator/regulator.yaml#
         type: object

@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/iio/accel/mcube,mc3419.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: mCube MC3419 3-axis accelerometer on SPI
+
+maintainers:
+  - rlf3iii <249347361+rlf3iii@users.noreply.github.com>
+
+properties:
+  compatible:
+    const: mcube,mc3419
+
+  reg:
+    maxItems: 1
+
+  vdd-supply: true
+
+  vddio-supply: true
+
+  mount-matrix:
+    description: 3x3 matrix that describes how the sensor is mounted.
+
+required:
+  - compatible
+  - reg
+
+allOf:
+  - $ref: /schemas/spi/spi-peripheral-props.yaml#
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    spi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        accelerometer@0 {
+            compatible = "mcube,mc3419";
+            reg = <0>;
+            spi-max-frequency = <1000000>;
+            mount-matrix = "1", "0", "0",
+                           "0", "1", "0",
+                           "0", "0", "1";
+        };
+    };

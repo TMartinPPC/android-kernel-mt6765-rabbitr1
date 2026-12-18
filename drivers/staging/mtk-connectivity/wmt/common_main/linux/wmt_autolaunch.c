@@ -24,6 +24,8 @@
 #include <linux/firmware.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
+#include <linux/mutex.h>
+#include <linux/sysfs.h>
 #include <linux/string.h>
 
 #include "osal_typedef.h"
@@ -31,6 +33,7 @@
 #include "wmt_core.h"
 #include "wmt_lib.h"
 #include "wmt_dev.h"
+#include "wmt_exp.h"
 #include "wmt_plat.h"
 #include "wmt_detect.h"
 #include <mtk_wcn_cmb_stub.h>
@@ -219,11 +222,18 @@ INT32 wmt_klaunch_ul_cmd(const PUINT8 pCmdStr)
 }
 
 /*
- * Run once from module init. Failures are logged and the module stays
- * loaded (with /dev/wmtdetect) so the stock daemons or a retry after
- * rmmod can still be used.
+ * Run from module init and, when the firmware was not reachable yet
+ * (built-in driver, firmware on the root filesystem), again from
+ * userspace: "echo 1 > /sys/module/wmt_drv/parameters/launch" once the
+ * root filesystem is mounted. Failures are logged and the module stays
+ * loaded (with /dev/wmtdetect) so the stock daemons or a retry can still
+ * be used.
  */
-INT32 wmt_klaunch_start(VOID)
+static DEFINE_MUTEX(wmt_klaunch_lock);
+static bool wmt_klaunch_hw_ready;
+static bool wmt_klaunch_done;
+
+static INT32 wmt_klaunch_start_locked(VOID)
 {
 	const struct firmware *cfg = NULL;
 	UINT32 chipid;
@@ -233,21 +243,26 @@ INT32 wmt_klaunch_start(VOID)
 		WMT_INFO_FUNC("klaunch: disabled, waiting for the userspace launcher\n");
 		return 0;
 	}
+	if (wmt_klaunch_done)
+		return 0;
 
-	ret = wmt_plat_consys_hw_init();
-	if (ret) {
-		WMT_ERR_FUNC("klaunch: CONSYS platform init failed (%d), WMT not started\n", ret);
-		return ret;
-	}
+	if (!wmt_klaunch_hw_ready) {
+		ret = wmt_plat_consys_hw_init();
+		if (ret) {
+			WMT_ERR_FUNC("klaunch: CONSYS platform init failed (%d), WMT not started\n", ret);
+			return ret;
+		}
 
-	chipid = wmt_plat_get_soc_chipid();
-	if (chipid != WMT_KLAUNCH_CHIPID) {
-		WMT_ERR_FUNC("klaunch: unexpected SoC chip id 0x%x (want 0x%x), WMT not started\n",
-			     chipid, WMT_KLAUNCH_CHIPID);
-		return -ENODEV;
+		chipid = wmt_plat_get_soc_chipid();
+		if (chipid != WMT_KLAUNCH_CHIPID) {
+			WMT_ERR_FUNC("klaunch: unexpected SoC chip id 0x%x (want 0x%x), WMT not started\n",
+				     chipid, WMT_KLAUNCH_CHIPID);
+			return -ENODEV;
+		}
+		mtk_wcn_wmt_set_chipid(chipid);
+		wmt_detect_set_chip_type(chipid);
+		wmt_klaunch_hw_ready = true;
 	}
-	mtk_wcn_wmt_set_chipid(chipid);
-	wmt_detect_set_chip_type(chipid);
 
 	/*
 	 * wmt_lib_init() fails hard without the config, and its error path
@@ -256,7 +271,7 @@ INT32 wmt_klaunch_start(VOID)
 	 */
 	ret = firmware_request_nowarn(&cfg, WMT_KLAUNCH_CFG, NULL);
 	if (ret) {
-		WMT_ERR_FUNC("klaunch: %s not found (%d); load wmt_drv after the firmware partition is mounted\n",
+		WMT_ERR_FUNC("klaunch: %s not found (%d); retry with wmt_drv.launch=1 after the firmware is mounted\n",
 			     WMT_KLAUNCH_CFG, ret);
 		return ret;
 	}
@@ -275,8 +290,84 @@ INT32 wmt_klaunch_start(VOID)
 		return ret;
 	}
 	wmt_lib_set_stp_wmt_last_close(0);
+	wmt_klaunch_done = true;
 
 	WMT_INFO_FUNC("klaunch: WMT ready for chip 0x%x (CONSYS powers on with the first function)\n",
-		      chipid);
+		      WMT_KLAUNCH_CHIPID);
 	return 0;
 }
+
+/*
+ * A function driver that powers its chip function on as soon as it is
+ * registered (btmtk_wmt: the HCI core opens hci0 right away, and a failed
+ * first open leaves the controller invisible to userspace) asks to be
+ * called once WMT can take that request. One slot is enough today.
+ */
+static void (*wmt_klaunch_ready_cb)(void);
+
+void wmt_klaunch_on_ready(void (*cb)(void))
+{
+	bool now;
+
+	mutex_lock(&wmt_klaunch_lock);
+	now = !autolaunch || wmt_klaunch_done;
+	if (!now)
+		wmt_klaunch_ready_cb = cb;
+	mutex_unlock(&wmt_klaunch_lock);
+	if (now)
+		cb();
+}
+EXPORT_SYMBOL_GPL(wmt_klaunch_on_ready);
+
+INT32 wmt_klaunch_start(VOID)
+{
+	void (*cb)(void) = NULL;
+	INT32 ret;
+
+	mutex_lock(&wmt_klaunch_lock);
+	ret = wmt_klaunch_start_locked();
+	if (wmt_klaunch_done) {
+		cb = wmt_klaunch_ready_cb;
+		wmt_klaunch_ready_cb = NULL;
+	}
+	mutex_unlock(&wmt_klaunch_lock);
+	if (cb)
+		cb();
+	return ret;
+}
+
+static bool wmt_klaunch_initcall_done;
+
+static int wmt_klaunch_param_set(const char *val, const struct kernel_param *kp)
+{
+	bool on;
+	int ret = kstrtobool(val, &on);
+
+	if (ret)
+		return ret;
+	/* on the kernel command line this runs before the driver exists */
+	if (!on || !wmt_klaunch_initcall_done)
+		return 0;
+	ret = wmt_klaunch_start();
+	return ret > 0 ? -EIO : ret;
+}
+
+static int wmt_klaunch_param_get(char *buf, const struct kernel_param *kp)
+{
+	return sysfs_emit(buf, "%d\n", wmt_klaunch_done);
+}
+
+static const struct kernel_param_ops wmt_klaunch_param_ops = {
+	.set = wmt_klaunch_param_set,
+	.get = wmt_klaunch_param_get,
+};
+module_param_cb(launch, &wmt_klaunch_param_ops, NULL, 0644);
+MODULE_PARM_DESC(launch,
+		 "Write 1 to retry the in-kernel WMT bring-up (reads 1 once WMT is ready)");
+
+static int __init wmt_klaunch_late(void)
+{
+	wmt_klaunch_initcall_done = true;
+	return 0;
+}
+late_initcall(wmt_klaunch_late);

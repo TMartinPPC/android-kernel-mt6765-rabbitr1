@@ -1436,4 +1436,16 @@ config TOUCHSCREEN_HIMAX_HX83112B
 	  To compile this driver as a module, choose M here: the
 	  module will be called himax_hx83112b.
 
+config TOUCHSCREEN_HIMAX_HX83102E_SPI
+	tristate "Himax HX83102E SPI (zero flash) touchscreen driver"
+	depends on SPI
+	select FW_LOADER
+	help
+	  Say Y here for the flash-less Himax HX83102E in-cell touchscreen
+	  on SPI (Samsung Galaxy Tab A7 Lite). The firmware is downloaded
+	  into the controller every time the panel is switched on.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called himax_hx83102e_spi.
+
 endif

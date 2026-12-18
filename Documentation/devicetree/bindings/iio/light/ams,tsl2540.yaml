@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/iio/light/ams,tsl2540.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: ams TSL2540 ambient light sensor
+
+maintainers:
+  - rlf3iii <249347361+rlf3iii@users.noreply.github.com>
+
+properties:
+  compatible:
+    const: ams,tsl2540
+
+  reg:
+    maxItems: 1
+
+  vdd-supply: true
+
+required:
+  - compatible
+  - reg
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        light-sensor@39 {
+            compatible = "ams,tsl2540";
+            reg = <0x39>;
+        };
+    };

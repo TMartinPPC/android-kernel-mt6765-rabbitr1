@@ -443,6 +443,9 @@ extern MTK_WCN_BOOL mtk_wmt_gps_l5_suspend_ctrl(MTK_WCN_BOOL suspend);
 extern INT32 mtk_wcn_wmt_mpu_lock_aquire(VOID);
 extern VOID mtk_wcn_wmt_mpu_lock_release(VOID);
 
+/* Calls cb once the in-kernel WMT bring-up is done (at once if it already is) */
+extern void wmt_klaunch_on_ready(void (*cb)(void));
+
 /*******************************************************************************
 *                              F U N C T I O N S
 ********************************************************************************
