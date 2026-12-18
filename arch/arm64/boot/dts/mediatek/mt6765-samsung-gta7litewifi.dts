@@ -1158,7 +1158,8 @@
 		pins-cd {
 			pinmux = <PINMUX_GPIO1__FUNC_GPIO1>;
 			input-enable;
-			bias-pull-down;
+			/* stock ot8.dws GPIO1 (GPIO_SDHC_EINT_PIN): inpull_en, inpull_selhigh = pull-up */
+			bias-pull-up;
 		};
 	};
 };
