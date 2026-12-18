@@ -6,6 +6,18 @@
 
 menu "Magnetometer sensors"
 
+config AF6133E
+	tristate "Voltafield AF6133E 3-Axis Magnetometer"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say yes here to build support for the Voltafield AF6133E I2C
+	  3-axis magnetometer, as found in the Samsung Galaxy Tab A7 Lite
+	  Wi-Fi (SM-T220). Readings are raw and uncalibrated.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called af6133e.
+
 config AF8133J
 	tristate "Voltafield AF8133J 3-Axis Magnetometer"
 	depends on I2C

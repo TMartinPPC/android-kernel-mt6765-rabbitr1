@@ -1248,6 +1248,12 @@
 		compatible = "ams,tsl2540";
 		reg = <0x39>;
 	};
-	/* 0x0c also answers (reg 0 = 0x68: Voltafield AF6133E compass, per the SCP firmware's driver list); no driver, unused */
-};
+	/*
+	 * Voltafield AF6133E compass (reg 0 reads 0x68; named in the SCP sensor
+	 * hub firmware driver list).  Stock DT has no regulator/reset for it.
+	 */
+	magnetometer@c {
+		compatible = "voltafield,af6133e";
+		reg = <0x0c>;
+	};
 };
