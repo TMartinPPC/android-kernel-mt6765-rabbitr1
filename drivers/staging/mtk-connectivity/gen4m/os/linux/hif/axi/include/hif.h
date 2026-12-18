@@ -179,6 +179,7 @@ struct GL_HIF_INFO {
 #if (CFG_SUPPORT_CONNINFRA == 1)
 	uint32_t u4IrqId_1;
 #endif
+	u_int8_t fgIrqWakeArmed;
 	int32_t u4HifCnt;
 
 	/* AXI MMIO Base Address, all access will use */
@@ -432,6 +433,7 @@ u_int8_t glBusInit(void *pvData);
 
 void glBusRelease(void *pData);
 
+void glBusIrqWake(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable);
 int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie);
 
 void glBusFreeIrq(void *pvData, void *pvCookie);

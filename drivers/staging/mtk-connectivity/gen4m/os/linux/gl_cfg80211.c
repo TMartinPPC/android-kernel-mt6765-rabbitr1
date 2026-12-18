@@ -6256,6 +6256,8 @@ int mtk_cfg80211_suspend(struct wiphy *wiphy,
 			&prGlueInfo->prAdapter->ulSuspendFlag);
 		if (prGlueInfo->prAdapter->u4HostStatusEmiOffset)
 			kalSetSuspendFlagToEMI(prGlueInfo->prAdapter, TRUE);
+		/* Only a configured WoWLAN may wake the system */
+		glBusIrqWake(prGlueInfo, wow ? TRUE : FALSE);
 	}
 end:
 	kalHaltUnlock();
@@ -6295,6 +6297,7 @@ int mtk_cfg80211_resume(struct wiphy *wiphy)
 
 	clear_bit(SUSPEND_FLAG_CLEAR_WHEN_RESUME,
 		  &prAdapter->ulSuspendFlag);
+	glBusIrqWake(prGlueInfo, FALSE);
 
 	rStatus = kalIoctl(prGlueInfo,
 			wlanoidIndicateBssInfo,
